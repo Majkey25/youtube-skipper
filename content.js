@@ -2,6 +2,7 @@ const state = {
   settings: SegmentSettings.sanitizeSettings(),
   videoID: null,
   video: null,
+  lastShort: null,
   segments: [],
   requestVersion: 0,
   skipButton: null,
@@ -23,29 +24,113 @@ async function start() {
       return;
     }
     state.settings = SegmentSettings.sanitizeSettings(changes.settings.newValue);
-    reloadCurrentVideo();
+    checkContext(true);
   });
 
   document.addEventListener('yt-navigate-finish', () => checkContext(true));
+  document.addEventListener('play', () => checkContext(false), true);
+  document.addEventListener('pause', () => checkContext(false), true);
   window.addEventListener('popstate', () => checkContext(true));
 
   checkContext(true);
   setInterval(() => checkContext(false), 750);
 }
 
+function isPlayingVideo(video, requireInView) {
+  if (video.paused || video.ended || video.closest('[hidden], [aria-hidden="true"]')) {
+    return false;
+  }
+  if (!video.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) {
+    return false;
+  }
+  const rect = video.getBoundingClientRect();
+  return rect.width > 0 && rect.height > 0 && (!requireInView || (
+    rect.bottom > 0 && rect.top < window.innerHeight && rect.right > 0 && rect.left < window.innerWidth
+  ));
+}
+
+function selectVideo(videoID) {
+  const shorts = videoID && location.pathname.startsWith('/shorts/');
+  if (!shorts) {
+    state.lastShort = null;
+  }
+  if (!videoID) {
+    return null;
+  }
+
+  const main = document.querySelectorAll('video.html5-main-video');
+  const videos = main.length ? main : document.querySelectorAll('video');
+  let active = null;
+  for (const video of videos) {
+    if (!isPlayingVideo(video, shorts || videos.length > 1)) {
+      continue;
+    }
+    if (active) {
+      return null;
+    }
+    active = video;
+  }
+
+  if (!shorts || !active) {
+    return active;
+  }
+
+  // A swipe can change the URL and the playing media in either order.
+  const previous = state.lastShort;
+  const src = active.currentSrc;
+  if (previous) {
+    const samePlayer = active === previous.video.deref();
+    if (samePlayer && previous.src && !src) {
+      return null;
+    }
+    const sameMedia = samePlayer && (!previous.src || previous.src === src);
+    if (sameMedia !== (videoID === previous.videoID)) {
+      return null;
+    }
+    if (samePlayer && previous.src === src) {
+      return active;
+    }
+  }
+  // Keep the ID across player removal without retaining a detached video.
+  state.lastShort = { videoID, video: new WeakRef(active), src };
+  return active;
+}
+
+function isCurrentVideo() {
+  return state.videoID === SegmentUtils.extractVideoId(location.href) && state.video === selectVideo(state.videoID);
+}
+
 function checkContext(forceReload) {
   const nextVideoID = SegmentUtils.extractVideoId(location.href);
-  const nextVideo = document.querySelector('video.html5-main-video, video');
+  const nextVideo = selectVideo(nextVideoID);
+  const videoChanged = nextVideo !== state.video;
+  const reload = forceReload || nextVideoID !== state.videoID;
 
-  if (nextVideo !== state.video) {
+  if (videoChanged || reload) {
+    state.lastAutoKey = null;
+    state.skipButton?.remove();
+    state.skipButton = null;
+    state.skipButtonText = null;
+    if (state.toast) {
+      clearTimeout(state.toast.hideTimer);
+      state.toast.remove();
+      state.toast = null;
+    }
+    clearMarkers();
+  }
+
+  if (videoChanged) {
     detachVideo();
-    state.video = nextVideo || null;
+    state.video = nextVideo;
     attachVideo();
   }
 
-  if (forceReload || nextVideoID !== state.videoID) {
+  if (reload) {
     state.videoID = nextVideoID;
     reloadCurrentVideo();
+  } else if (videoChanged) {
+    renderMarkers();
+    handlePlaybackPosition();
   } else if (state.settings.youtube.showMarkers && state.segments.length > 0 && !state.markerLayer?.isConnected) {
     renderMarkers();
   }
@@ -74,9 +159,6 @@ function detachVideo() {
 async function reloadCurrentVideo() {
   const requestVersion = ++state.requestVersion;
   state.segments = [];
-  state.lastAutoKey = null;
-  hideSkipButton();
-  clearMarkers();
 
   if (!state.settings.youtube.enabled || !state.videoID) {
     return;
@@ -95,6 +177,11 @@ async function reloadCurrentVideo() {
     });
 
     if (requestVersion !== state.requestVersion) {
+      return;
+    }
+
+    if (state.videoID !== SegmentUtils.extractVideoId(location.href)) {
+      checkContext(false);
       return;
     }
 
@@ -127,7 +214,7 @@ function handlePlaybackPosition() {
     (segment) => currentTime >= segment.start && currentTime < segment.end
   );
 
-  if (active.length === 0) {
+  if (active.length === 0 || !isCurrentVideo()) {
     state.lastAutoKey = null;
     hideSkipButton();
     return;
@@ -159,11 +246,13 @@ function handlePlaybackPosition() {
 
 function skipSegment(segment) {
   const video = state.video;
-  if (!video || !Number.isFinite(segment.end) || segment.end <= video.currentTime) {
+  const time = video?.currentTime;
+  if (!video || !Number.isFinite(segment.end) || time < segment.start || time >= segment.end) {
+    hideSkipButton();
     return;
   }
 
-  const skippedSeconds = Math.max(0, segment.end - video.currentTime);
+  const skippedSeconds = segment.end - time;
   video.currentTime = segment.end;
   hideSkipButton();
 
@@ -173,6 +262,10 @@ function skipSegment(segment) {
 }
 
 function showSkipButton(segment) {
+  if (state.skipButton?.isConnected && state.skipButton.segment === segment) {
+    return;
+  }
+
   const player = getPlayer();
   if (!player) {
     return;
@@ -191,10 +284,10 @@ function showSkipButton(segment) {
     icon.setAttribute('aria-hidden', 'true');
 
     state.skipButton.append(state.skipButtonText, icon);
-    state.skipButton.addEventListener('click', () => {
-      const target = state.skipButton?.segment;
-      if (target) {
-        skipSegment(target);
+    state.skipButton.addEventListener('click', (event) => {
+      const button = event.currentTarget;
+      if (button === state.skipButton && button.isConnected && button.segment && isCurrentVideo()) {
+        skipSegment(button.segment);
       }
     });
     player.appendChild(state.skipButton);
@@ -236,11 +329,14 @@ function renderMarkers() {
   clearMarkers();
 
   const video = state.video;
-  if (!state.settings.youtube.showMarkers || !video || !Number.isFinite(video.duration) || video.duration <= 0) {
+  if (!state.settings.youtube.showMarkers || state.segments.length === 0 || !video) {
+    return;
+  }
+  if (!Number.isFinite(video.duration) || video.duration <= 0 || !isCurrentVideo()) {
     return;
   }
 
-  const progressHost = document.querySelector('.ytp-progress-list');
+  const progressHost = getPlayer()?.querySelector('.ytp-progress-list');
   if (!progressHost) {
     return;
   }
@@ -275,7 +371,7 @@ function clearMarkers() {
 }
 
 function getPlayer() {
-  return document.querySelector('.html5-video-player') || state.video?.parentElement || null;
+  return state.video.closest('.html5-video-player') || state.video.parentElement;
 }
 
 function labelForCategory(category) {
