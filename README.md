@@ -50,6 +50,23 @@ Chrome cannot install an unsigned ZIP directly. Use the GitHub Release asset, no
 
 Default automatic categories are **Sponsor** and **Self promotion**. Filler defaults to **Ignore** because it can remove content viewers may want to keep.
 
+## Why a segment might play
+
+If you see a skip button, the extension has a matching segment and the category is set to **Show button**. If nothing appears, first check whether the category is set to **Ignore**.
+
+```mermaid
+flowchart TD
+    Video["Video ID"] --> Hash["Hash locally"]
+    Hash --> Prefix["Request a four-character prefix"]
+    Prefix --> Match["Select the exact video locally"]
+    Match --> Category{"Category setting"}
+    Category -->|Auto skip| Jump["Jump to the end"]
+    Category -->|Show button| Offer["Wait for a click"]
+    Category -->|Ignore| Play["Continue playing"]
+```
+
+A video without a matching report has no segment to act on. [SponsorBlock requests](lib/sponsorblock.js) use the prefix. [Segment utilities](lib/segment-utils.js) handle the returned intervals.
+
 ## Permissions
 
 | Access | Reason |
