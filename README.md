@@ -102,6 +102,10 @@ The unpacked extension is written to `dist/extension/`. Release ZIP files are wr
 
 [SponsorBlock](https://github.com/ajayyy/SponsorBlock) provides the crowdsourced segment API. This project is independent and is not affiliated with YouTube, Google, or SponsorBlock.
 
+## Contributing
+
+Anyone can contribute. See [Contributing](CONTRIBUTING.md) for the fork-and-PR process and how to check your change.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).
