@@ -1,10 +1,6 @@
-# YouTube Skipper v2.0.5
+# YouTube Skipper v2.0.6
 
-## Changed
-
-* Keep skip buttons, timeline markers and automatic skips on the playing video.
-* Ignore stale segment replies and skip buttons after navigation or a seek outside the segment.
-* Wait when multiple players are active or a new Short starts before the address changes.
+- Ignore invalid segment times so a missing start time cannot skip the beginning of a video.
 
 ## Install
 

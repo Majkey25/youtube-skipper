@@ -147,3 +147,14 @@ test('pickVideoSegments returns only the exact matching video', () => {
   assert.deepEqual(result, [{ UUID: 'y' }]);
   assert.deepEqual(SponsorBlock.pickVideoSegments({}, 'target'), []);
 });
+
+test('missing or nonnumeric segment boundaries never cause a skip at zero', () => {
+  const payload = [null, false, '', [], '0'].map(start => ({
+    segment: [start, 12], category: 'sponsor', actionType: 'skip'
+  }));
+  payload.push({ segment: [2, true], actionType: 'skip' }, { segment: [0, '10'], actionType: 'skip' });
+  assert.deepEqual(SegmentUtils.normalizeSegments(payload), []);
+  const valid = SegmentUtils.normalizeSegments([{ segment: [0, 0.5], actionType: 'skip' }]);
+  assert.equal(SegmentUtils.findActiveSegment(valid, 0)?.end, 0.5);
+  assert.equal(SegmentUtils.findActiveSegment(valid, 0.5), null);
+});
