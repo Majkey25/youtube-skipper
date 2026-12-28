@@ -1,6 +1,6 @@
-# YouTube Skipper v2.0.6
+# YouTube Skipper v2.0.7
 
-- Ignore invalid segment times so a missing start time cannot skip the beginning of a video.
+- Skip repeated player and layout checks on regular videos without segments. Shorts still track player changes during swipes.
 
 ## Install
 

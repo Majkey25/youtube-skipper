@@ -49,13 +49,14 @@ function isPlayingVideo(video, requireInView) {
   ));
 }
 
-function selectVideo(videoID) {
+function selectVideo(videoID, reloading = false) {
   const shorts = videoID && location.pathname.startsWith('/shorts/');
   if (!shorts) {
     state.lastShort = null;
-  }
-  if (!videoID) {
-    return null;
+    // Only Shorts need to track the outgoing player before segment data arrives.
+    if (!videoID || reloading || state.segments.length === 0) {
+      return null;
+    }
   }
 
   const main = document.querySelectorAll('video.html5-main-video');
@@ -102,9 +103,9 @@ function isCurrentVideo() {
 
 function checkContext(forceReload) {
   const nextVideoID = SegmentUtils.extractVideoId(location.href);
-  const nextVideo = selectVideo(nextVideoID);
-  const videoChanged = nextVideo !== state.video;
   const reload = forceReload || nextVideoID !== state.videoID;
+  const nextVideo = selectVideo(nextVideoID, reload);
+  const videoChanged = nextVideo !== state.video;
 
   if (videoChanged || reload) {
     state.lastAutoKey = null;
@@ -192,6 +193,10 @@ async function reloadCurrentVideo() {
     state.segments = SegmentUtils.normalizeSegments(response.segments)
       .filter((segment) => state.settings.youtube.categories[segment.category] !== 'ignore');
 
+    if (!state.video) {
+      if (state.segments.length > 0) checkContext(false);
+      return;
+    }
     renderMarkers();
     handlePlaybackPosition();
   } catch (error) {

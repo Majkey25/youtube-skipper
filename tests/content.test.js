@@ -72,6 +72,47 @@ async function playback(currentTime, preview, path = '/watch?v=fixtureVid01') {
   return page;
 }
 
+test('ordinary videos without segments skip player scans and resume on navigation', async () => {
+  const page = await playback(12);
+  const query = page.document.querySelectorAll;
+  let queries = 0;
+  page.document.querySelectorAll = selector => {
+    queries++;
+    return query(selector);
+  };
+  await page.requests[0].reply();
+  for (let i = 0; i < 80; i++) page.check();
+  page.document.dispatchEvent(new Event('play'));
+  assert.equal(queries, 0);
+
+  page.location.search = '?v=fixtureVid02';
+  page.check();
+  assert.equal(page.requests[1].videoID, 'fixtureVid02');
+  await page.requests[1].reply(sponsor);
+  assert.equal(page.video.currentTime, 20);
+  assert.ok(queries > 0);
+
+  page.change({ enabled: false });
+  queries = 0;
+  page.check();
+  page.document.dispatchEvent(new Event('pause'));
+  assert.equal(queries, 0);
+});
+
+test('a Short without segments still guards a swipe where the URL changes first', async () => {
+  const page = await playback(12, null, '/shorts/fixtureVid01');
+  page.video.currentSrc = 'blob:fixture-1';
+  page.check();
+  await page.requests[0].reply();
+  page.location.pathname = '/shorts/fixtureVid02';
+  page.check();
+  await page.requests[1].reply(sponsor);
+  assert.equal(page.video.currentTime, 12);
+  page.video.currentSrc = 'blob:fixture-2';
+  page.check();
+  assert.equal(page.video.currentTime, 20);
+});
+
 test('skips and controls belong to the main player even when a preview comes first', async () => {
   const previewPlayer = { appendChild(button) { this.button = button; } };
   const preview = video(12, previewPlayer);
