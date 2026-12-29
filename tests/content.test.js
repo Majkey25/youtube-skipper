@@ -22,8 +22,9 @@ async function playback(currentTime, preview, path = '/watch?v=fixtureVid01') {
   const location = new URL(path, 'https://www.youtube.com');
   const document = new EventTarget();
   const settings = { showMarkers: false, showToast: false };
-  const page = { document, location, requests };
+  const page = { document, location, requests, initialSettings: settings };
   const player = {
+    querySelector(selector) { return selector === '.ytp-progress-list' ? page.progress : null; },
     appendChild(button) {
       page.button = button;
       button.isConnected = true;
@@ -38,6 +39,8 @@ async function playback(currentTime, preview, path = '/watch?v=fixtureVid01') {
   };
   document.querySelector = (selector) => document.querySelectorAll(selector)[0] || null;
   document.createElement = () => Object.assign(new EventTarget(), {
+    style: {},
+    appendChild(child) { this.lastChild = child; child.isConnected = true; },
     append() {}, setAttribute() {}, remove() { this.isConnected = false; }
   });
 
@@ -313,6 +316,61 @@ test('a button cannot skip a different video before or after navigation finishes
   assert.equal(page.video.currentTime, 32);
   page.button.dispatchEvent(new Event('click'));
   assert.equal(page.video.currentTime, 45);
+});
+
+test('popup theme changes preserve pending segments and the active skip button', async () => {
+  const page = await playback(32);
+  page.change({ theme: 'dark', youtube: page.initialSettings });
+  assert.equal(page.requests.length, 1);
+  await page.requests[0].reply(intro);
+  const button = page.button;
+
+  page.change({ theme: 'light', youtube: page.initialSettings });
+  assert.equal(page.requests.length, 1);
+  button.dispatchEvent(new Event('click'));
+  assert.equal(page.video.currentTime, 40);
+});
+
+test('theme changes preserve the marker layer from a pending reply', async () => {
+  const page = await playback(0);
+  page.video.duration = 60;
+  page.progress = page.document.createElement('div');
+  const youtube = { ...page.initialSettings, showMarkers: true };
+  page.change({ youtube });
+  const pending = page.requests.at(-1);
+
+  page.change({ youtube, theme: 'dark' });
+  await pending.reply(sponsor);
+  const layer = page.progress.lastChild;
+  assert.equal(layer?.lastChild?.className, 'majkey-segment-marker');
+
+  page.change({ youtube, theme: 'light' });
+  assert.equal(page.progress.lastChild, layer);
+  assert.equal(layer.isConnected, true);
+  assert.equal(page.requests.length, 2);
+});
+
+test('theme changes still detect navigation and apply simultaneous mode changes', async () => {
+  const page = await playback(12);
+  page.location.search = '?v=fixtureVid02';
+  page.change({ theme: 'dark', youtube: page.initialSettings });
+  assert.equal(page.requests[1].videoID, 'fixtureVid02');
+
+  const youtube = { ...page.initialSettings, categories: { sponsor: 'button' } };
+  page.change({ theme: 'light', youtube });
+  assert.equal(page.requests.length, 3);
+  await page.requests[2].reply(sponsor);
+  assert.equal(page.video.currentTime, 12);
+  page.button.dispatchEvent(new Event('click'));
+  assert.equal(page.video.currentTime, 20);
+});
+
+test('removing settings reloads even when only the theme returns to its default', async () => {
+  const page = await playback(0);
+  page.change({ theme: 'dark' });
+  assert.equal(page.requests.length, 2);
+  page.change(undefined);
+  assert.equal(page.requests.length, 3);
 });
 
 test('navigation and disabling skipping invalidate pending replies', async () => {

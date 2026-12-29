@@ -1,6 +1,6 @@
-# YouTube Skipper v2.0.7
+# YouTube Skipper v2.0.8
 
-- Skip repeated player and layout checks on regular videos without segments. Shorts still track player changes during swipes.
+- Changing only the popup theme keeps timeline markers and skip buttons in place without reloading segments.
 
 ## Install
 
