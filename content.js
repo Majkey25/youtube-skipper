@@ -23,8 +23,14 @@ async function start() {
     if (areaName !== 'sync' || !changes.settings) {
       return;
     }
-    state.settings = SegmentSettings.sanitizeSettings(changes.settings.newValue);
-    checkContext(true);
+    const previous = state.settings;
+    const { newValue } = changes.settings;
+    state.settings = SegmentSettings.sanitizeSettings(newValue);
+    // Sanitizing gives playback settings a stable key order, including category modes.
+    const themeOnly = newValue?.theme === state.settings.theme &&
+      previous.theme !== state.settings.theme &&
+      JSON.stringify(previous.youtube) === JSON.stringify(state.settings.youtube);
+    checkContext(!themeOnly);
   });
 
   document.addEventListener('yt-navigate-finish', () => checkContext(true));

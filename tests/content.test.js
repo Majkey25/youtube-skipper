@@ -22,7 +22,7 @@ async function playback(currentTime, preview, path = '/watch?v=fixtureVid01') {
   const location = new URL(path, 'https://www.youtube.com');
   const document = new EventTarget();
   const settings = { showMarkers: false, showToast: false };
-  const page = { document, location, requests };
+  const page = { document, location, requests, initialSettings: settings };
   const player = {
     appendChild(button) {
       page.button = button;
@@ -313,6 +313,42 @@ test('a button cannot skip a different video before or after navigation finishes
   assert.equal(page.video.currentTime, 32);
   page.button.dispatchEvent(new Event('click'));
   assert.equal(page.video.currentTime, 45);
+});
+
+test('popup theme changes preserve pending segments and the active skip button', async () => {
+  const page = await playback(32);
+  page.change({ theme: 'dark', youtube: page.initialSettings });
+  assert.equal(page.requests.length, 1);
+  await page.requests[0].reply(intro);
+  const button = page.button;
+
+  page.change({ theme: 'light', youtube: page.initialSettings });
+  assert.equal(page.requests.length, 1);
+  button.dispatchEvent(new Event('click'));
+  assert.equal(page.video.currentTime, 40);
+});
+
+test('theme changes still detect navigation and apply simultaneous mode changes', async () => {
+  const page = await playback(12);
+  page.location.search = '?v=fixtureVid02';
+  page.change({ theme: 'dark', youtube: page.initialSettings });
+  assert.equal(page.requests[1].videoID, 'fixtureVid02');
+
+  const youtube = { ...page.initialSettings, categories: { sponsor: 'button' } };
+  page.change({ theme: 'light', youtube });
+  assert.equal(page.requests.length, 3);
+  await page.requests[2].reply(sponsor);
+  assert.equal(page.video.currentTime, 12);
+  page.button.dispatchEvent(new Event('click'));
+  assert.equal(page.video.currentTime, 20);
+});
+
+test('removing settings reloads even when only the theme returns to its default', async () => {
+  const page = await playback(0);
+  page.change({ theme: 'dark' });
+  assert.equal(page.requests.length, 2);
+  page.change(undefined);
+  assert.equal(page.requests.length, 3);
 });
 
 test('navigation and disabling skipping invalidate pending replies', async () => {
